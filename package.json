@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
+    "test": "node --test tests/*.test.js",
     "db:studio": "drizzle-kit studio",
     "db:generate": "drizzle-kit generate"
   },

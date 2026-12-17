@@ -39,9 +39,14 @@ export const listings = pgTable(
     videoUrl: text('video_url'),
     desc: text('desc'),
     offers: integer('offers').notNull().default(0),
+    status: text('status').notNull().default('active'), // 'active' | 'sold'
     createdAt: timestamp('created_at', { mode: 'date' }).notNull(),
   },
-  (t) => [index('listings_category_idx').on(t.category), index('listings_created_at_idx').on(t.createdAt)]
+  (t) => [
+    index('listings_category_idx').on(t.category),
+    index('listings_created_at_idx').on(t.createdAt),
+    index('listings_farmer_id_idx').on(t.farmerId),
+  ]
 )
 
 export const requirements = pgTable(
@@ -62,9 +67,40 @@ export const requirements = pgTable(
     desc: text('desc'),
     tags: jsonb('tags').notNull(),
     offers: integer('offers').notNull().default(0),
+    status: text('status').notNull().default('open'), // 'open' | 'fulfilled'
     createdAt: timestamp('created_at', { mode: 'date' }).notNull(),
   },
-  (t) => [index('requirements_category_idx').on(t.category), index('requirements_created_at_idx').on(t.createdAt)]
+  (t) => [
+    index('requirements_category_idx').on(t.category),
+    index('requirements_created_at_idx').on(t.createdAt),
+    index('requirements_buyer_id_idx').on(t.buyerId),
+  ]
+)
+
+// A real, addressable offer — who sent it, who it's for, on what, with what
+// terms. Earlier versions only incremented a counter on the listing/requirement,
+// so the recipient (farmer or buyer) had no way to actually see or act on it.
+export const offers = pgTable(
+  'offers',
+  {
+    id: text('id').primaryKey(),
+    targetType: text('target_type').notNull(), // 'listing' | 'requirement'
+    targetId: text('target_id').notNull(),
+    targetTitle: text('target_title').notNull(), // denormalized listing/requirement name, for display
+    fromUserId: text('from_user_id').notNull().references(() => users.id),
+    fromUserName: text('from_user_name').notNull(),
+    toUserId: text('to_user_id').notNull().references(() => users.id),
+    price: doublePrecision('price'),
+    qty: text('qty'),
+    message: text('message'),
+    status: text('status').notNull().default('pending'), // 'pending' | 'accepted' | 'declined'
+    createdAt: timestamp('created_at', { mode: 'date' }).notNull(),
+  },
+  (t) => [
+    index('offers_to_user_idx').on(t.toUserId),
+    index('offers_from_user_idx').on(t.fromUserId),
+    index('offers_created_at_idx').on(t.createdAt),
+  ]
 )
 
 // A real, addressable offer — who sent it, who it's for, on what, with what

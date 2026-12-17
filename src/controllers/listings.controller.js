@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { desc, eq } from 'drizzle-orm'
+import { desc, eq, sql } from 'drizzle-orm'
 import { db } from '../lib/db.js'
 import { listings } from '../db/schema.js'
 import { recordOffer } from './offers.controller.js'
@@ -25,10 +25,38 @@ export async function createListingHandler(req, res) {
       ...req.body,
       farmerId: req.user.id,
       farmerName: req.user.name,
+      status: 'active',
       createdAt: new Date(),
     })
     .returning()
   res.status(201).json({ listing: serializeListing(listing) })
+}
+
+export async function updateListingHandler(req, res) {
+  const current = await db.select().from(listings).where(eq(listings.id, req.params.id)).then((r) => r[0])
+  if (!current) return res.status(404).json({ error: 'Listing not found' })
+  if (current.farmerId !== req.user.id) {
+    return res.status(403).json({ error: 'You can only edit your own listings' })
+  }
+
+  const [updated] = await db
+    .update(listings)
+    .set(req.body)
+    .where(eq(listings.id, current.id))
+    .returning()
+
+  res.json({ listing: serializeListing(updated) })
+}
+
+export async function deleteListingHandler(req, res) {
+  const current = await db.select().from(listings).where(eq(listings.id, req.params.id)).then((r) => r[0])
+  if (!current) return res.status(404).json({ error: 'Listing not found' })
+  if (current.farmerId !== req.user.id) {
+    return res.status(403).json({ error: 'You can only delete your own listings' })
+  }
+
+  await db.delete(listings).where(eq(listings.id, current.id))
+  res.json({ deleted: true, id: current.id })
 }
 
 export async function sendListingOfferHandler(req, res) {
@@ -37,20 +65,30 @@ export async function sendListingOfferHandler(req, res) {
   if (current.farmerId === req.user.id) {
     return res.status(400).json({ error: "You can't send an offer on your own listing" })
   }
-  const [updated] = await db
-    .update(listings)
-    .set({ offers: current.offers + 1 })
-    .where(eq(listings.id, current.id))
-    .returning()
+  if (current.status === 'sold') {
+    return res.status(400).json({ error: 'This listing has already been marked as sold' })
+  }
 
-  await recordOffer({
-    targetType: 'listing',
-    targetId: current.id,
-    targetTitle: current.name,
-    fromUser: req.user,
-    toUserId: current.farmerId,
-    body: req.body,
+  const { updated, offer } = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(listings)
+      .set({ offers: sql`${listings.offers} + 1` })
+      .where(eq(listings.id, current.id))
+      .returning()
+
+    const createdOffer = await recordOffer(
+      {
+        targetType: 'listing',
+        targetId: current.id,
+        targetTitle: current.name,
+        fromUser: req.user,
+        toUserId: current.farmerId,
+        body: req.body,
+      },
+      tx
+    )
+    return { updated: row, offer: createdOffer }
   })
 
-  res.json({ listing: serializeListing(updated) })
+  res.json({ listing: serializeListing(updated), offer: { ...offer, createdAt: offer.createdAt.toISOString() } })
 }

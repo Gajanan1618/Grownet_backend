@@ -14,7 +14,7 @@ if (!connectionString) {
 }
 
 // Neon (and most managed Postgres free tiers) require SSL; local dev usually doesn't.
-const pool = new Pool({
+export const pool = new Pool({
   connectionString,
   ssl: connectionString.includes('sslmode=require') || process.env.NODE_ENV === 'production'
     ? { rejectUnauthorized: false }
@@ -22,6 +22,10 @@ const pool = new Pool({
 })
 
 export const db = drizzle(pool, { schema })
+
+export async function checkDbHealth() {
+  await pool.query('SELECT 1')
+}
 
 /** Applies any .sql files in /migrations that haven't run yet, in filename order. */
 export async function runMigrations() {
